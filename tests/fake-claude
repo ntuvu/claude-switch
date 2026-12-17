@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Stand-in for the claude CLI, used by tests/run.sh. It logs how it was called,
+# fakes `auth login/status/logout` in .claude.json, and runs $FAKE_ACTION to
+# mimic what a Claude session writes.
+cfg=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then pj=$cfg/.claude.json; else pj=$HOME/.claude.json; fi
+printf 'CONFIG_DIR=%s PROFILE=%s PLUGINS=%s ARGS=%s\n' "${CLAUDE_CONFIG_DIR-<unset>}" "${CS_PROFILE:-}" \
+  "${CLAUDE_CODE_PLUGIN_CACHE_DIR-<unset>}" "$*" >>"$HOME/fake-claude.log"
+if [ "${1:-}" = auth ]; then
+  case ${2:-} in
+    status) jq '{loggedIn: (.oauthAccount != null), email: .oauthAccount.emailAddress, subscriptionType: "pro"}' "$pj" 2>/dev/null ||
+      echo '{"loggedIn":false}' ;;
+    login)
+      [ -f "$pj" ] || echo '{}' >"$pj"
+      e=new@example.com; [ "${3:-}" = --email ] && e=$4
+      jq --arg e "$e" '.oauthAccount = {emailAddress: $e, organizationType: "claude_pro"}' "$pj" >"$pj.t" && mv "$pj.t" "$pj" ;;
+    logout) jq 'del(.oauthAccount)' "$pj" >"$pj.t" && mv "$pj.t" "$pj" ;;
+  esac
+  exit 0
+fi
+[ -n "${FAKE_ACTION:-}" ] && eval "$FAKE_ACTION"
+exit "${FAKE_RC:-0}"
