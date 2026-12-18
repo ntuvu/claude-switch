@@ -4,13 +4,10 @@ Run several Claude Code accounts on one Mac and switch between them with one com
 
 ```
 $ cs
-  #   PROFILE   ACCOUNT               PLAN   FOLDER
-* 1   c1        me@example.com        pro    ~/.claude
-  2   c2        me.work@example.com   pro    ~/.claude-profiles/accounts/c2
-
-Enter = c1 · number or name = start it · a = add · d = delete · q = quit
-Profile: 2
-cs: c2 · me.work@example.com · pro
+    PROFILE        ACCOUNT                              PLAN   FOLDER
+❯ * c1             me@example.com                       pro    ~/.claude
+    c2             me.work@example.com                  pro    ~/.claude-profiles/accounts/c2
+↑/↓ move · Enter start · 1-9 jump · a add · d delete · q quit
 ```
 
 ## Install
@@ -34,7 +31,7 @@ eval "$(cs completion)"
 
 | Command | What it does |
 | --- | --- |
-| `cs` | List profiles, pick one, start Claude |
+| `cs` | Menu of profiles: ↑/↓ (or j/k) to move, Enter to start, 1–9 to jump, `a` add, `d` delete, `q`/Esc quit |
 | `cs <profile> [args]` | Start Claude with that account: `cs c1`, `cs c2 -c`, `cs c2 --resume` |
 | `cs -c`, `cs --resume …` | Start the current profile with those Claude options |
 | `cs add [name] [--email you@x.com]` | New profile, then browser sign-in |
@@ -68,6 +65,7 @@ Your existing `~/.claude` (the folder plain `claude` uses) can be a profile too:
 | `CS_SHARED` | `~/.claude` | Shared Claude folder |
 | `CS_CLAUDE_BIN` | `claude` | Claude Code executable |
 | `CS_LOCAL_ITEMS` | see above | Items kept per profile |
+| `CS_SIMPLE` | `0` | `1` = typed prompt instead of the arrow-key menu (also used when `TERM=dumb`) |
 
 Claude Code also gets `CS_PROFILE=<name>`, for status lines or hooks.
 

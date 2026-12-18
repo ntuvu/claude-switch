@@ -4,9 +4,10 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 CS="$here/../cs"
-T=$(mktemp -d "${TMPDIR:-/tmp}/cs-test.XXXXXX")
+T=$(mktemp -d "${TMPDIR:-/tmp}/cs-test.XXXXXX") || exit 1
+T=$(cd "$T" && pwd -P) || exit 1 # $TMPDIR ends in / on macOS; tidy the //
+case $T in */cs-test.??????) ;; *) echo "unexpected temp dir: $T" >&2; exit 1 ;; esac
 trap 'rm -rf "$T"' EXIT
-T=$(cd "$T" && pwd) # $TMPDIR ends in / on macOS; tidy the //
 export HOME="$T" CS_CLAUDE_BIN="$here/fake-claude"
 unset CLAUDE_CONFIG_DIR CLAUDE_CODE_PLUGIN_CACHE_DIR CS_HOME CS_SHARED
 cs() { bash "$CS" "$@" </dev/null 2>"$T/stderr"; }
@@ -74,6 +75,30 @@ check "settings change shared"        eq "$(jq -r .model ~/.claude/settings.json
 check "new folder adopted + linked"   eval 'test -L ~/.claude2/todos && test -f ~/.claude/todos/1.json'
 check "new MCP server shared"         eq "$(jq -c '.mcpServers|keys' ~/.claude.json)" '["m1","m2","m3"]'
 check "new trust shared"              eval 'jq -e ".projects[\"/p3\"].hasTrustDialogAccepted" ~/.claude.json >/dev/null'
+
+echo "arrow-key menu"
+if command -v expect >/dev/null 2>&1; then
+  menu() { # keys (Tcl string) -> profile that was started
+    : >"$HOME/fake-claude.log"
+    TERM=xterm-256color expect -c "set timeout 5; spawn bash $CS; expect quit; send -- \"$1\"; expect eof" >/dev/null 2>&1
+    tail -n 1 "$HOME/fake-claude.log" | sed -n 's/.*PROFILE=\([^ ]*\).*/\1/p'
+  }
+  bash "$CS" use c1 >/dev/null
+  check "Enter starts current"        eq "$(menu '\r')" c1
+  check "Down + Enter"                eq "$(menu '\033\[B\r')" c2
+  check "Up wraps to the last"        eq "$(bash "$CS" use c1 >/dev/null; menu '\033\[A\r')" c2
+  check "app-mode arrows (ESC O B)"   eq "$(bash "$CS" use c1 >/dev/null; menu '\033OB\r')" c2
+  check "j/k move"                    eq "$(bash "$CS" use c1 >/dev/null; menu 'jjk\r')" c2
+  check "digit jumps"                 eq "$(menu '1')" c1
+  check "q quits"                     eq "$(menu 'q')" ""
+  check "Esc quits"                   eq "$(menu '\033')" ""
+  check "TERM=dumb uses typed prompt" eval '[ "$(TERM=dumb expect -c "spawn bash $CS; expect Profile:; send 2\r; expect eof" >/dev/null 2>&1; lastlog | sed -n "s/.*PROFILE=\([^ ]*\).*/\1/p")" = c2 ]'
+  # Ctrl-C in the menu, then read the same terminal's settings: echo must be back on
+  out=$(TERM=xterm-256color expect -c "set timeout 5; spawn bash -c {trap 'stty -a' EXIT; bash $CS}; expect quit; send \003; expect eof" 2>&1)
+  check "Ctrl-C restores the terminal" eval 'printf "%s" "$out" | tr -d "\r" | grep -qE "(^| )echo( |$)"'
+else
+  echo "  skip  (expect not installed)"
+fi
 
 echo "add / rename / rm"
 cs add c3 --email three@example.com

@@ -366,9 +366,25 @@ cmd_pick() { # [claude args...]
     cmd_add
     return
   fi
-  cmd_ls
   cur=$(cur_get)
   [ -n "$cur" ] || cur=$(printf '%s\n' "$names" | head -n 1)
+  if [ "${TERM:-dumb}" = dumb ] || [ "${CS_SIMPLE:-0}" = 1 ]; then
+    pick_typed "$names" "$cur" "$@"
+    return
+  fi
+  menu_run "$names" "$cur"
+  case $M_RESULT in
+    launch:*) cmd_launch "${M_RESULT#launch:}" "$@" ;;
+    delete:*) cmd_rm "${M_RESULT#delete:}" ;;
+    add) cmd_add ;;
+    *) return 0 ;;
+  esac
+}
+
+pick_typed() { # names cur [claude args...] — plain prompt, for dumb terminals
+  local names=$1 cur=$2 ans
+  shift 2
+  cmd_ls
   say ""
   say "${D}Enter = $cur · number or name = start it · a = add · d = delete · q = quit${N}"
   ans=$(ask "Profile: ") || return 1
@@ -382,6 +398,80 @@ cmd_pick() { # [claude args...]
   esac
   reg_has "$ans" || die "no such profile"
   cmd_launch "$ans" "$@"
+}
+
+# Arrow-key menu, drawn on /dev/tty. Leaves the choice in M_RESULT:
+# launch:<name> | delete:<name> | add | quit
+M_NAMES=() M_ROWS=() M_SEL=0 M_N=0 M_RESULT=quit M_CUR='' M_STTY=''
+menu_draw() { # [redraw]
+  local i e=$'\033' mark
+  {
+    [ "${1:-}" = redraw ] && printf '%s[%dA' "$e" $((M_N + 2))
+    printf '\r%s[2K%s[2m    %-14s %-36s %-6s %s%s[0m\n' "$e" "$e" PROFILE ACCOUNT PLAN FOLDER "$e"
+    for ((i = 0; i < M_N; i++)); do
+      mark=' '
+      [ "${M_NAMES[i]}" = "$M_CUR" ] && mark='*'
+      if [ "$i" -eq "$M_SEL" ]; then
+        printf '\r%s[2K%s[36;1m❯ %s %s%s[0m\n' "$e" "$e" "$mark" "${M_ROWS[i]}" "$e"
+      else
+        printf '\r%s[2K  %s %s\n' "$e" "$mark" "${M_ROWS[i]}"
+      fi
+    done
+    printf '\r%s[2K%s[2m↑/↓ move · Enter start · 1-9 jump · a add · d delete · q quit%s[0m\n' "$e" "$e" "$e"
+  } >/dev/tty
+}
+menu_restore() { # show the cursor and give the terminal its settings back
+  printf '\033[?25h' >/dev/tty
+  [ -n "$M_STTY" ] && stty "$M_STTY" </dev/tty 2>/dev/null
+  M_STTY=''
+}
+menu_clear() { printf '\033[%dA\r\033[J' $((M_N + 2)) >/dev/tty; menu_restore; }
+menu_run() { # names cur
+  local name dir email plan key rest i=0
+  M_NAMES=() M_ROWS=() M_SEL=0 M_CUR=$2 M_RESULT=quit
+  while IFS= read -r name; do
+    dir=$(reg_get "$name")
+    IFS=$'\t' read -r email plan <<EOF
+$(profile_info "$dir")
+EOF
+    M_NAMES[i]=$name
+    M_ROWS[i]=$(printf '%-14s %-36s %-6s %s' "$name" "$email" "$plan" "$(tildify "$dir")")
+    [ "$name" = "$2" ] && M_SEL=$i
+    i=$((i + 1))
+  done <<EOF
+$1
+EOF
+  M_N=$i
+  M_STTY=$(stty -g </dev/tty 2>/dev/null)
+  trap 'menu_restore; exit 130' INT TERM
+  stty -echo </dev/tty 2>/dev/null # keys pressed mid-redraw must not print
+  printf '\033[?25l' >/dev/tty     # hide the cursor while the menu is up
+  menu_draw
+  while IFS= read -rsn1 key </dev/tty; do
+    case $key in
+      $'\033')
+        rest=''
+        IFS= read -rsn2 -t 1 rest </dev/tty
+        case $rest in
+          '[A' | OA) M_SEL=$(((M_SEL + M_N - 1) % M_N)) ;;
+          '[B' | OB) M_SEL=$(((M_SEL + 1) % M_N)) ;;
+          '') M_RESULT=quit; break ;; # Esc on its own
+        esac
+        ;;
+      k) M_SEL=$(((M_SEL + M_N - 1) % M_N)) ;;
+      j) M_SEL=$(((M_SEL + 1) % M_N)) ;;
+      '') M_RESULT="launch:${M_NAMES[M_SEL]}"; break ;; # Enter
+      [1-9])
+        if [ "$key" -le "$M_N" ]; then M_SEL=$((key - 1)); M_RESULT="launch:${M_NAMES[M_SEL]}"; break; fi
+        ;;
+      a | A) M_RESULT=add; break ;;
+      d | D) M_RESULT="delete:${M_NAMES[M_SEL]}"; break ;;
+      q | Q) M_RESULT=quit; break ;;
+    esac
+    menu_draw redraw
+  done
+  menu_clear
+  trap - INT TERM
 }
 
 cmd_add() { # [name] [--email E] [--no-login] [-- claude auth login args]
@@ -602,7 +692,7 @@ usage() {
 ${B}cs${N} — Claude Switch: many Claude Code accounts, one shared setup
 
 ${B}Start Claude${N}
-  cs                      pick a profile from the list and start it
+  cs                      menu: ↑/↓ move, Enter start, 1-9 jump, a add, d delete, q quit
   cs <profile> [args]     start Claude with that account (cs c1, cs c2 -c, cs c2 --resume)
   cs -c / cs --resume …   start the current profile with those Claude args
 
