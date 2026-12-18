@@ -93,9 +93,9 @@ if command -v expect >/dev/null 2>&1; then
   check "q quits"                     eq "$(menu 'q')" ""
   check "Esc quits"                   eq "$(menu '\033')" ""
   check "TERM=dumb uses typed prompt" eval '[ "$(TERM=dumb expect -c "spawn bash $CS; expect Profile:; send 2\r; expect eof" >/dev/null 2>&1; lastlog | sed -n "s/.*PROFILE=\([^ ]*\).*/\1/p")" = c2 ]'
-  # Ctrl-C in the menu, then read the same terminal's settings: echo must be back on
-  out=$(TERM=xterm-256color expect -c "set timeout 5; spawn bash -c {trap 'stty -a' EXIT; bash $CS}; expect quit; send \003; expect eof" 2>&1)
-  check "Ctrl-C restores the terminal" eval 'printf "%s" "$out" | tr -d "\r" | grep -qE "(^| )echo( |$)"'
+  ctrlc() { expect "$here/ctrl-c.exp" "$CS" "$@" 2>&1 | tr -d '\r' | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' | grep -oE '(exit|killed) .*|hung' | tail -n 1; }
+  check "Ctrl-C right away: cleanup + exit 130" eq "$(ctrlc)" "exit 130"
+  check "Ctrl-C after a pause: same"            eq "$(ctrlc 1200)" "exit 130"
 else
   echo "  skip  (expect not installed)"
 fi

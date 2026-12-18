@@ -447,7 +447,13 @@ EOF
   stty -echo </dev/tty 2>/dev/null # keys pressed mid-redraw must not print
   printf '\033[?25l' >/dev/tty     # hide the cursor while the menu is up
   menu_draw
-  while IFS= read -rsn1 key </dev/tty; do
+  while :; do
+    # Wait at most 1s per read: bash holds a Ctrl-C trap until read returns,
+    # and a Ctrl-C that lands as read starts would otherwise wait for a key.
+    if ! IFS= read -rsn1 -t 1 key </dev/tty; then
+      stty -g </dev/tty >/dev/null 2>&1 || break # terminal is gone
+      continue                                     # timeout: no key yet
+    fi
     case $key in
       $'\033')
         rest=''

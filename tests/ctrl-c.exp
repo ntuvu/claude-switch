@@ -1,0 +1,19 @@
+#!/usr/bin/expect -f
+# Press Ctrl-C in cs's menu and print how cs ended.
+# Usage: expect ctrl-c.exp <path-to-cs> [delay-ms]
+# Prints "exit <code>", "killed <signal>" or "hung". The menu's INT trap
+# restores the terminal and then exits 130, so "exit 130" means the cleanup
+# ran; a cs simply killed by the signal would print "killed SIGINT".
+set timeout 3
+spawn bash [lindex $argv 0]
+set pid [exp_pid]
+expect "quit"
+if {[llength $argv] > 1} { after [lindex $argv 1] }
+send "\003"
+expect {
+  eof {
+    set w [wait]
+    if {[lindex $w 2] == 0 && [llength $w] == 4} { puts "exit [lindex $w 3]" } else { puts "killed [lindex $w 5]" }
+  }
+  timeout { puts "hung"; catch {exec kill -9 $pid}; wait }
+}
